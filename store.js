@@ -294,3 +294,47 @@ export function deshacer(datos) {
   datos.deshacer = null;
   return true;
 }
+
+// ---------- perfil del negocio ----------
+// Respuestas al cuestionario inicial. Se envían a la IA como contexto.
+
+const CLAVE_PERFIL = 'inv.perfil.v1';
+
+export function perfilVacio() {
+  return { nombre: '', tipo: '', productos: '', empaques: '', notas: '', completado: false, omitido: false };
+}
+
+export function limpiarPerfil(p) {
+  const base = perfilVacio();
+  if (!p || typeof p !== 'object') return base;
+  const texto = (v) => (typeof v === 'string' ? v.trim().slice(0, 2000) : '');
+  return {
+    nombre: texto(p.nombre).slice(0, 120),
+    tipo: texto(p.tipo).slice(0, 120),
+    productos: texto(p.productos),
+    empaques: texto(p.empaques),
+    notas: texto(p.notas),
+    completado: p.completado === true,
+    omitido: p.omitido === true,
+  };
+}
+
+export function cargarPerfil() {
+  try { return limpiarPerfil(JSON.parse(localStorage.getItem(CLAVE_PERFIL))); } catch { return perfilVacio(); }
+}
+
+export function guardarPerfil(perfil) {
+  try { localStorage.setItem(CLAVE_PERFIL, JSON.stringify(limpiarPerfil(perfil))); return true; } catch { return false; }
+}
+
+// Texto para la IA (vacío si no hay nada que contar)
+export function perfilParaIA(p) {
+  const lineas = [
+    p.nombre && `Nombre: ${p.nombre}`,
+    p.tipo && `Tipo de negocio: ${p.tipo}`,
+    p.productos && `Productos y marcas que vende: ${p.productos}`,
+    p.empaques && `Cómo le llega y cómo vende la mercancía: ${p.empaques}`,
+    p.notas && `Otros datos: ${p.notas}`,
+  ].filter(Boolean);
+  return lineas.join('\n');
+}

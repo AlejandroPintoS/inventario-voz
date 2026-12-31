@@ -1,6 +1,6 @@
 // Convierte una frase hablada en acciones de inventario usando Claude.
 import Anthropic from 'https://esm.sh/@anthropic-ai/sdk@1.18.0';
-import { hoyISO, totalProducto, normalizar, fechaValida, diasHasta } from './store.js';
+import { hoyISO, totalProducto, normalizar, fechaValida, diasHasta, perfilParaIA } from './store.js';
 import { analizar } from './tendencias.js';
 
 // Haiku: rápido y barato (≈ US$0.001 por frase). Cambiar aquí si se quiere otro modelo.
@@ -8,6 +8,12 @@ const MODELO = 'claude-haiku-5-5';
 
 const SISTEMA = `Eres el intérprete de una app de inventario por voz para pequeños negocios (tiendas de abarrotes, farmacias, papelerías, etc.).
 Recibes una frase dicha por el usuario (transcrita por reconocimiento de voz, puede traer errores), el catálogo con los nombres de todos los productos y el detalle (existencias y lotes) de los productos que parecen relevantes. Conviértela en acciones.
+
+Si recibes "Sobre el negocio", úsalo como contexto:
+- Si una palabra de la transcripción suena parecido a una marca o producto que el negocio dijo vender, probablemente es ese (p. ej. "la la" → "Lala", "sabrita" → "Sabritas").
+- Usa los empaques que describió para convertir cantidades ("me llegan en cajas de 24" → "2 cajas de coca" = 48).
+- Elige categorías y unidades acordes al tipo de negocio.
+- No inventes productos a partir del perfil: solo registra lo que diga la frase.
 
 Tipos de acción:
 - agregar: entra mercancía.
@@ -109,7 +115,7 @@ export function productosRelevantes(frase, datos) {
   return [...elegidos].slice(0, MAX_DETALLE);
 }
 
-export function contexto(frase, datos, conversacion = []) {
+export function contexto(frase, datos, conversacion = [], perfil = null) {
   // Con la conversación previa, "¿y de atún?" también trae el producto de la pregunta anterior.
   const textoBusqueda = [...conversacion.slice(-2).map((c) => c.frase), frase].join(' ');
   const pregunta = ES_PREGUNTA.test(frase);
@@ -134,8 +140,10 @@ export function contexto(frase, datos, conversacion = []) {
     };
   });
 
+  const sobreNegocio = perfil ? perfilParaIA(perfil) : '';
   const partes = [
     `Fecha de hoy: ${hoyISO()}`,
+    ...(sobreNegocio ? [`Sobre el negocio (lo contó el dueño):\n${sobreNegocio}`] : []),
     `Catálogo (${datos.productos.length} productos: nombre [unidad; categoría]):\n${catalogo || '(vacío)'}`,
     `Detalle de productos relevantes (JSON):\n${JSON.stringify(detalle)}`,
   ];
@@ -177,7 +185,7 @@ function validar(r) {
   };
 }
 
-export async function interpretar(frase, datos, apiKey, { signal, conversacion = [] } = {}) {
+export async function interpretar(frase, datos, apiKey, { signal, conversacion = [], perfil = null } = {}) {
   if (!apiKey) throw new Error('Falta la clave de la API. Agrégala en Ajustes.');
 
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
@@ -191,7 +199,7 @@ export async function interpretar(frase, datos, apiKey, { signal, conversacion =
         format: { type: 'json_schema', schema: ESQUEMA },
       },
       system: SISTEMA,
-      messages: [{ role: 'user', content: contexto(frase, datos, conversacion) }],
+      messages: [{ role: 'user', content: contexto(frase, datos, conversacion, perfil) }],
     }, { signal });
   } catch (e) {
     if (e instanceof Anthropic.APIUserAbortError) throw e;

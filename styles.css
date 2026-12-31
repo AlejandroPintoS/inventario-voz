@@ -292,3 +292,18 @@ hr { border: none; border-top: 1px solid var(--borde); margin: 18px 0; }
 .repetir-voz { margin-left: 6px; text-decoration: none; font-size: 15px; }
 .interruptor { display: flex; gap: 10px; align-items: center; margin: 0 0 14px; font-size: 15px; }
 .interruptor input { width: 22px; height: 22px; accent-color: var(--marca); flex: none; }
+
+/* ---------- cuestionario "Mi negocio" ---------- */
+.pasos { display: flex; gap: 4px; margin: 4px 52px 14px 0; }
+.pasos span { flex: 1; height: 4px; border-radius: 2px; background: var(--borde); }
+.pasos span.hecho { background: var(--marca); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.chip { min-height: 42px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--borde); background: var(--superficie); font-size: 15px; }
+.chip[aria-checked="true"] { background: var(--marca); border-color: var(--marca); color: var(--marca-texto); font-weight: 600; }
+.campo-voz { display: flex; gap: 8px; align-items: flex-start; }
+.campo-voz textarea { flex: 1; min-width: 0; resize: vertical; font-family: inherit; }
+.mic-campo { flex: none; width: 46px; height: 46px; border-radius: 50%; border: none; background: var(--marca-suave); color: var(--marca); display: grid; place-items: center; }
+.mic-campo.activa { background: var(--marca); color: var(--marca-texto); animation: latido 1.2s ease-in-out infinite; }
+.opciones-grandes { display: grid; gap: 10px; margin-top: 8px; }
+.fila-ajuste { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 12px 14px; margin-bottom: 16px; min-height: 60px; font-weight: 400; }
+.fila-ajuste > span:last-child { font-size: 26px; color: var(--suave); }

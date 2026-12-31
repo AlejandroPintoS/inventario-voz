@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que abra rápido y sin internet.
-const CACHE = 'inventario-v4';
+const CACHE = 'inventario-v5';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'store.js', 'ia.js', 'tendencias.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

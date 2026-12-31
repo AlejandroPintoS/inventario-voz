@@ -2,11 +2,13 @@ import {
   cargarDatos, guardarDatos, cargarAjustes, guardarAjustes, datosVacios,
   totalProducto, lotesPorCaducidad, proximaCaducidad, diasHasta, normalizar,
   aplicarAcciones, deshacer, redondear, registrarMovimiento, uid, limpiarDatos,
+  cargarPerfil, guardarPerfil, limpiarPerfil,
 } from './store.js';
 import { vistaTendencias, dibujarGrafica } from './tendencias.js';
 
 let datos = cargarDatos();
 let ajustes = cargarAjustes();
+let perfil = cargarPerfil();
 let vista = 'inventario';
 let filtro = '';
 const estadoTend = { periodo: 30, producto: '' };
@@ -45,6 +47,7 @@ window.addEventListener('storage', (e) => {
   if (e.key && !e.key.startsWith('inv.')) return;
   datos = cargarDatos();
   ajustes = cargarAjustes();
+  perfil = cargarPerfil();
   // Una hoja abierta podría estar editando datos viejos: se cierra.
   if (!$('#capa').hidden) { cerrarHoja(); toast('El inventario se actualizó desde otra ventana.'); }
   render();
@@ -302,11 +305,11 @@ function pintarConversacion() {
   caja.lastElementChild?.scrollIntoView({ block: 'nearest' });
 }
 
-function hojaVoz() {
+function hojaVoz({ titulo, ayuda } = {}) {
   abrirHoja(`
-    <h2>¿Qué registramos o qué quieres saber?</h2>
-    <p class="sub">Registra: “Llegaron 2 cajas de 24 Coca-Colas que caducan en marzo”.<br>
-      Pregunta: “¿Cuántas latas de garbanzos me quedan?” o “¿Qué se vende más?”</p>
+    <h2>${esc(titulo || '¿Qué registramos o qué quieres saber?')}</h2>
+    <p class="sub">${ayuda ? esc(ayuda) : `Registra: “Llegaron 2 cajas de 24 Coca-Colas que caducan en marzo”.<br>
+      Pregunta: “¿Cuántas latas de garbanzos me quedan?” o “¿Qué se vende más?”`}</p>
     <div id="conversacion" class="conversacion" aria-live="polite" hidden></div>
     <div class="escuchando">
       <button class="onda" id="onda" aria-label="Escuchar">
@@ -396,7 +399,7 @@ async function procesarFrase(frase) {
 
   try {
     const { interpretar } = await import('./ia.js');
-    const r = await interpretar(frase, datos, ajustes.apiKey, { signal: yo.control.signal, conversacion });
+    const r = await interpretar(frase, datos, ajustes.apiKey, { signal: yo.control.signal, conversacion, perfil });
     if (!vigente()) return; // llegó tarde: la hoja se cerró o hay una frase más nueva
     peticion = null;
     mostrarPropuesta(frase, r);
@@ -587,12 +590,156 @@ function hojaProducto(id) {
   };
 }
 
+// ---------- cuestionario "Mi negocio" ----------
+
+const TIPOS = ['Tienda de abarrotes', 'Farmacia', 'Papelería', 'Ferretería', 'Frutería o verdulería', 'Carnicería o pollería', 'Panadería', 'Cafetería o restaurante', 'Tienda de ropa', 'Estética o salón'];
+
+const EJEMPLOS = {
+  'Tienda de abarrotes': 'Coca-Cola, Sabritas, pan Bimbo, leche Lala, huevo, frijol, atún Dolores, cigarros…',
+  'Farmacia': 'Paracetamol, ibuprofeno, Pedialyte, pañales Huggies, condones, alcohol, vendas…',
+  'Papelería': 'Cuadernos Scribe, lápices Mirado, plumas Bic, hojas blancas, cartulinas, copias…',
+  'Ferretería': 'Tornillos, clavos, pintura Comex, cinta de aislar, cable, focos, cemento…',
+  'Frutería o verdulería': 'Jitomate, cebolla, aguacate, plátano, limón, papa, chile serrano…',
+  'Carnicería o pollería': 'Bistec, molida, pechuga, pierna y muslo, chorizo, costilla…',
+  'Panadería': 'Bolillo, concha, cuernito, pan de caja, harina, azúcar, mantequilla…',
+  'Cafetería o restaurante': 'Café en grano, leche, vasos, tapas, azúcar, pan, refrescos…',
+};
+
+let dictadoCampo = null;
+
+// Botón de micrófono que escribe lo dictado dentro de un campo de texto
+function dictarEn(campo, boton) {
+  if (dictadoCampo) { dictadoCampo.stop(); return; }
+  if (!Reconocimiento) { toast('Este navegador no permite dictado; escribe la respuesta.'); return; }
+  const r = new Reconocimiento();
+  r.lang = ajustes.idioma;
+  r.interimResults = false;
+  r.continuous = false;
+  const previo = campo.value.trim();
+  r.onresult = (e) => {
+    const dicho = [...e.results].map((x) => x[0].transcript).join(' ').trim();
+    if (dicho) campo.value = previo ? `${previo}${/[.,;]$/.test(previo) ? '' : ','} ${dicho}` : dicho;
+  };
+  r.onerror = (e) => { if (e.error === 'not-allowed') toast('No hay permiso para usar el micrófono.'); };
+  r.onend = () => { dictadoCampo = null; boton.classList.remove('activa'); boton.setAttribute('aria-label', 'Dictar respuesta'); };
+  dictadoCampo = r;
+  boton.classList.add('activa');
+  boton.setAttribute('aria-label', 'Terminar de dictar');
+  try { r.start(); } catch { dictadoCampo = null; boton.classList.remove('activa'); }
+}
+
+const MIC_CHICO = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg>';
+
+function campoConVoz(id, etiqueta, valor, placeholder) {
+  return `<div class="campo">
+    <label for="${id}">${etiqueta}</label>
+    <div class="campo-voz">
+      <textarea id="${id}" rows="3" placeholder="${esc(placeholder)}">${esc(valor)}</textarea>
+      <button type="button" class="mic-campo" data-dictar="${id}" aria-label="Dictar respuesta">${MIC_CHICO}</button>
+    </div>
+  </div>`;
+}
+
+function hojaPerfil(paso = 0, borrador = { ...perfil }) {
+  const TOTAL = 6;
+  const guardarCampos = () => {
+    const v = (id) => $(`#${id}`)?.value;
+    if (v('pf-nombre') !== undefined) borrador.nombre = v('pf-nombre');
+    if (v('pf-otro') !== undefined && $('#pf-otro').closest('[hidden]') === null && v('pf-otro').trim()) borrador.tipo = v('pf-otro');
+    if (v('pf-productos') !== undefined) borrador.productos = v('pf-productos');
+    if (v('pf-empaques') !== undefined) borrador.empaques = v('pf-empaques');
+    if (v('pf-notas') !== undefined) borrador.notas = v('pf-notas');
+  };
+  const terminar = (dictar) => {
+    guardarCampos();
+    perfil = limpiarPerfil({ ...borrador, completado: true, omitido: false });
+    guardarPerfil(perfil);
+    cerrarHoja(false);
+    render();
+    if (dictar) {
+      if (!ajustes.apiKey) { toast('Primero agrega tu clave de la API.'); hojaAjustes(); return; }
+      hojaVoz({
+        titulo: 'Dime qué productos tienes',
+        ayuda: 'Puedes decir varios a la vez: “Tengo 20 Coca-Colas de 600, 15 leches Lala que caducan el 10 de enero y 5 kilos de frijol”. Revisas y confirmas; luego puedes seguir con más.',
+      });
+    } else {
+      toast('¡Listo! La app ya conoce tu negocio.');
+    }
+  };
+
+  const ejemplo = EJEMPLOS[borrador.tipo] || 'Escribe o dicta los productos y marcas que más vendes…';
+  const tipoEsOtro = borrador.tipo && !TIPOS.includes(borrador.tipo);
+  const pasos = [
+    () => `<h2>Cuéntame de tu negocio</h2>
+      <p class="sub">Te haré unas preguntas rápidas para que la app entienda mejor tus productos y lo que dices. Puedes contestar hablando ${MIC_CHICO.replace('width="22" height="22"', 'width="16" height="16" style="vertical-align:-3px"')} o escribiendo, saltarte las que quieras y cambiarlas después en Ajustes.</p>
+      <label class="campo">¿Cómo se llama tu negocio? (opcional)<input id="pf-nombre" value="${esc(borrador.nombre)}" placeholder="Ej.: Abarrotes Don Pepe" autocomplete="off"></label>`,
+    () => `<h2>¿Qué tipo de negocio es?</h2>
+      <p class="sub">Así la app sabe qué categorías y unidades usar.</p>
+      <div class="chips" role="radiogroup" aria-label="Tipo de negocio">
+        ${TIPOS.map((t) => `<button type="button" class="chip" role="radio" aria-checked="${borrador.tipo === t}" data-tipo="${esc(t)}">${esc(t)}</button>`).join('')}
+        <button type="button" class="chip" role="radio" aria-checked="${tipoEsOtro}" data-tipo="__otro">Otro</button>
+      </div>
+      <div ${tipoEsOtro ? '' : 'hidden'} id="caja-otro"><label class="campo">¿Cuál?<input id="pf-otro" value="${esc(tipoEsOtro ? borrador.tipo : '')}" placeholder="Ej.: Tienda de mascotas" autocomplete="off"></label></div>`,
+    () => `<h2>¿Qué productos y marcas vendes más?</h2>
+      <p class="sub">No tienen que ser todos. Sirve para que la app reconozca los nombres aunque el dictado los escuche mal.</p>
+      ${campoConVoz('pf-productos', 'Productos y marcas', borrador.productos, ejemplo)}`,
+    () => `<h2>¿Cómo te llega la mercancía?</h2>
+      <p class="sub">Cajas, paquetes, por kilo… Así “llegaron 2 cajas de Coca” se convierte en piezas.</p>
+      ${campoConVoz('pf-empaques', 'Empaques y unidades', borrador.empaques, 'Ej.: Las Coca-Colas me llegan en cajas de 24 y el huevo en tapas de 30. El queso y el jamón los vendo por kilo.')}`,
+    () => `<h2>¿Algo más que deba saber?</h2>
+      <p class="sub">Opcional. Lo que tú creas útil.</p>
+      ${campoConVoz('pf-notas', 'Otros datos', borrador.notas, 'Ej.: Lo que más se me caduca es la leche y el yogur. Los lunes me surte Bimbo.')}`,
+    () => {
+      const n = datos.productos.length;
+      return `<h2>¿Ya tienes productos en tu tienda?</h2>
+        <p class="sub">${n ? `Ya tienes ${n} ${n === 1 ? 'producto registrado' : 'productos registrados'}. Puedes dictar más ahora o seguir después.` : 'Puedes dictar ahora lo que tienes para empezar con tu inventario al día, o hacerlo después poco a poco.'}</p>
+        <div class="opciones-grandes">
+          <button class="btn principal" id="pf-dictar">${n ? 'Sí, dictar más productos' : 'Sí, quiero dictarlos ahora'}</button>
+          <button class="btn" id="pf-despues">${n ? 'Terminar' : 'Los agrego después'}</button>
+        </div>`;
+    },
+  ];
+
+  abrirHoja(`
+    <div class="pasos" aria-label="Paso ${paso + 1} de ${TOTAL}">${Array.from({ length: TOTAL }, (_, i) => `<span class="${i <= paso ? 'hecho' : ''}"></span>`).join('')}</div>
+    ${pasos[paso]()}
+    ${paso < TOTAL - 1 ? `<div class="acciones">
+      ${paso > 0 ? '<button class="btn" id="pf-atras">Atrás</button>' : '<button class="btn" id="pf-omitir">Ahora no</button>'}
+      <button class="btn principal" id="pf-siguiente">${paso === 0 ? 'Empezar' : 'Siguiente'}</button>
+    </div>` : '<div class="acciones"><button class="btn" id="pf-atras">Atrás</button></div>'}
+  `, () => dictadoCampo?.abort());
+
+  $('#hoja').querySelectorAll('[data-dictar]').forEach((b) => { b.onclick = () => dictarEn($(`#${b.dataset.dictar}`), b); });
+  $('#hoja').querySelectorAll('[data-tipo]').forEach((b) => {
+    b.onclick = () => {
+      $('#hoja').querySelectorAll('[data-tipo]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      const otro = b.dataset.tipo === '__otro';
+      $('#caja-otro').hidden = !otro;
+      if (otro) $('#pf-otro').focus(); else borrador.tipo = b.dataset.tipo;
+    };
+  });
+  $('#pf-siguiente') && ($('#pf-siguiente').onclick = () => { guardarCampos(); hojaPerfil(paso + 1, borrador); });
+  $('#pf-atras') && ($('#pf-atras').onclick = () => { guardarCampos(); hojaPerfil(paso - 1, borrador); });
+  $('#pf-omitir') && ($('#pf-omitir').onclick = () => {
+    perfil = limpiarPerfil({ ...perfil, omitido: true });
+    guardarPerfil(perfil);
+    cerrarHoja();
+    toast('Puedes contestarlo cuando quieras en Ajustes → Mi negocio.');
+  });
+  $('#pf-dictar') && ($('#pf-dictar').onclick = () => terminar(true));
+  $('#pf-despues') && ($('#pf-despues').onclick = () => terminar(false));
+}
+
 // ---------- ajustes ----------
 
 function hojaAjustes() {
   abrirHoja(`
     <h2>Ajustes</h2>
     <p class="sub">Todo se guarda solo en este teléfono.</p>
+    <button class="btn fila-ajuste" id="aj-negocio">
+      <span><strong>Mi negocio</strong><br><span class="nota">${perfil.completado ? esc([perfil.nombre, perfil.tipo].filter(Boolean).join(' · ') || 'Respondido') : 'Cuéntale a la app sobre tu negocio'}</span></span>
+      <span aria-hidden="true">›</span>
+    </button>
     <label class="campo">Clave de la API de Claude
       <input id="aj-clave" type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(ajustes.apiKey)}">
     </label>
@@ -625,6 +772,7 @@ function hojaAjustes() {
     <button class="btn peligro" id="aj-borrar" style="width:100%">Borrar todo el inventario</button>
   `);
 
+  $('#aj-negocio').onclick = () => hojaPerfil(0);
   $('#aj-guardar').onclick = () => {
     ajustes.apiKey = $('#aj-clave').value.trim();
     ajustes.idioma = $('#aj-idioma').value;
@@ -635,7 +783,7 @@ function hojaAjustes() {
   };
 
   $('#aj-exportar').onclick = () => {
-    const blob = new Blob([JSON.stringify({ app: 'inventario-voz', version: 1, productos: datos.productos, historial: datos.historial }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ app: 'inventario-voz', version: 1, perfil, productos: datos.productos, historial: datos.historial }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `inventario-${new Date().toISOString().slice(0, 10)}.json`;
@@ -651,7 +799,9 @@ function hojaAjustes() {
     let limpio;
     try {
       // Se revisa y repara todo ANTES de tocar el inventario actual.
-      limpio = limpiarDatos(JSON.parse(await archivo.text()));
+      const crudo = JSON.parse(await archivo.text());
+      limpio = limpiarDatos(crudo);
+      limpio.perfil = crudo.perfil ? limpiarPerfil(crudo.perfil) : null;
     } catch {
       toast('Ese archivo no es un respaldo válido.');
       return;
@@ -662,6 +812,7 @@ function hojaAjustes() {
     datos.productos = limpio.productos;
     datos.historial = limpio.historial;
     datos.deshacer = previo;
+    if (limpio.perfil) { perfil = limpio.perfil; guardarPerfil(perfil); }
     guardar(); cerrarHoja(); render();
     toast('Respaldo restaurado.', { texto: 'Deshacer', fn: () => { deshacer(datos); guardar(); render(); } });
   };
@@ -714,6 +865,8 @@ try {
   $('#vista').innerHTML = `<div class="vacio"><strong>No se pudo mostrar el inventario</strong>
     Los datos guardados parecen dañados. Puedes restaurar un respaldo desde Ajustes.</div>`;
 }
+
+if (!perfil.completado && !perfil.omitido) setTimeout(() => { if ($('#capa').hidden) hojaPerfil(0); }, 400);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
