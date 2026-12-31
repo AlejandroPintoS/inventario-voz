@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Inventario por voz</title>
+  <meta name="description" content="Lleva el inventario de tu negocio hablando.">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="barra">
+    <h1>Inventario</h1>
+    <button id="btn-ajustes" class="icono" aria-label="Ajustes">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+    </button>
+  </header>
+
+  <div id="aviso-clave" class="aviso" hidden>
+    Para entender lo que dices, la app necesita una clave de la API de Claude.
+    <button id="btn-config-clave" class="enlace">Configurar</button>
+  </div>
+
+  <nav class="pestanas" role="tablist">
+    <button role="tab" data-vista="inventario" aria-selected="true">Inventario</button>
+    <button role="tab" data-vista="caducidad">Por caducar <span id="cuenta-cad" class="cuenta" hidden></span></button>
+    <button role="tab" data-vista="tendencias">Tendencias</button>
+    <button role="tab" data-vista="historial">Historial</button>
+  </nav>
+
+  <main id="vista"></main>
+
+  <button id="btn-mic" class="mic" aria-label="Hablar">
+    <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg>
+  </button>
+
+  <div id="capa" class="capa" hidden>
+    <section id="hoja" class="hoja" role="dialog" aria-modal="true"></section>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
